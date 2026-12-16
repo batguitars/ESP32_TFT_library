@@ -28,6 +28,19 @@
 #define PORTRAIT_FLIP	2
 #define LANDSCAPE_FLIP	3
 
+// Pixel format sent to the display: 24 (18-bit colour, 3 bytes a pixel, the default) or 16
+// (RGB565, 2 bytes a pixel: a third less to send; ILI9341 and ST7789V). color_t stays
+// 3 bytes; the 16-bit paths convert as they send. Reading pixels back (readPixel,
+// read_data) returns the panel's 18-bit colour either way.
+#ifndef TFT_COLOR_BITS
+#define TFT_COLOR_BITS 24
+#endif
+#if TFT_COLOR_BITS == 16
+#define DISP_COLOR_BITS 0x55
+#else
+#define DISP_COLOR_BITS 0x66
+#endif
+
 #define DISP_TYPE_ILI9341	0
 #define DISP_TYPE_ILI9488	1
 #define DISP_TYPE_ST7789V	2
@@ -129,7 +142,7 @@
 // Configuration for other boards, set the correct values for the display used
 //----------------------------------------------------------------------------
 #define DISP_COLOR_BITS_24	0x66
-//#define DISP_COLOR_BITS_16	0x55  // Do not use!
+#define DISP_COLOR_BITS_16	0x55
 
 // #############################################
 // ### Set to 1 for some displays,           ###
@@ -348,7 +361,7 @@ static const uint8_t ST7789V_init[] = {
   TFT_CMD_GMCTRP1, 14, 0xD0, 0x00, 0x05, 0x0E, 0x15, 0x0D, 0x37, 0x43, 0x47, 0x09, 0x15, 0x12, 0x16, 0x19,
   TFT_CMD_GMCTRN1, 14, 0xD0, 0x00, 0x05, 0x0D, 0x0C, 0x06, 0x2D, 0x44, 0x40, 0x0E, 0x1C, 0x18, 0x16, 0x19,
   TFT_MADCTL, 1, (MADCTL_MX | TFT_RGB_BGR),			// Memory Access Control (orientation)
-  TFT_CMD_PIXFMT, 1, DISP_COLOR_BITS_24,            // *** INTERFACE PIXEL FORMAT: 0x66 -> 18 bit; 0x55 -> 16 bit
+  TFT_CMD_PIXFMT, 1, DISP_COLOR_BITS,            // *** INTERFACE PIXEL FORMAT: 0x66 -> 18 bit; 0x55 -> 16 bit
   TFT_CMD_SLPOUT, TFT_CMD_DELAY, 120,				//  Sleep out,	//  120 ms delay
   TFT_DISPON, TFT_CMD_DELAY, 120,
 };
@@ -377,7 +390,7 @@ static const uint8_t ILI9341_init[] = {
   TFT_MADCTL, 1,									// Memory Access Control (orientation)
   (MADCTL_MX | TFT_RGB_BGR),
   // *** INTERFACE PIXEL FORMAT: 0x66 -> 18 bit; 0x55 -> 16 bit
-  TFT_CMD_PIXFMT, 1, DISP_COLOR_BITS_24,
+  TFT_CMD_PIXFMT, 1, DISP_COLOR_BITS,
   TFT_INVOFF, 0,
   TFT_CMD_FRMCTR1, 2, 0x00, 0x18,
   TFT_CMD_DFUNCTR, 4, 0x08, 0x82, 0x27, 0x00,		// Display Function Control
@@ -424,7 +437,7 @@ static const uint8_t ILI9488_init[] = {
 #endif
 
   // *** INTERFACE PIXEL FORMAT: 0x66 -> 18 bit;
-  TFT_CMD_PIXFMT, 1, DISP_COLOR_BITS_24,
+  TFT_CMD_PIXFMT, 1, DISP_COLOR_BITS_24,   // (the ILI9488 takes no 16-bit pixels over SPI: TFT_COLOR_BITS 24 only)
 
   0xB0, 1,   // Interface Mode Control
 	0x00,    // 0x80: SDO NOT USE; 0x00 USE SDO

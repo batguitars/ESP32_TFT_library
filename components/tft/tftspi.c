@@ -238,6 +238,28 @@ static color_t IRAM_ATTR color2gs(color_t color)
     return _color;
 }
 
+#if TFT_COLOR_BITS == 16
+// RGB565, byte-swapped: the SPI sends a word's lowest byte first, the panel wants the
+// high byte first
+static inline uint16_t IRAM_ATTR color565(color_t c)
+{
+	uint16_t v = ((uint16_t)(c.r & 0xF8) << 8) | ((uint16_t)(c.g & 0xFC) << 3) | (c.b >> 3);
+	return (uint16_t)((v >> 8) | (v << 8));
+}
+
+// DMA buffers for the 16-bit sending: a buffer's pixels are converted into one while the
+// other is sent (allocated at the first use, internal RAM)
+#define PX16_CHUNK 640
+static uint16_t *px16_buf[2];
+
+static int px16_ready(void)
+{
+	if (!px16_buf[0]) px16_buf[0] = heap_caps_malloc(PX16_CHUNK * 2, MALLOC_CAP_DMA);
+	if (!px16_buf[1]) px16_buf[1] = heap_caps_malloc(PX16_CHUNK * 2, MALLOC_CAP_DMA);
+	return px16_buf[0] && px16_buf[1];
+}
+#endif
+
 // Set display pixel at given coordinates to given color
 //------------------------------------------------------------------------
 void IRAM_ATTR drawPixel(int16_t x, int16_t y, color_t color, uint8_t sel)
@@ -263,15 +285,19 @@ void IRAM_ATTR drawPixel(int16_t x, int16_t y, color_t color, uint8_t sel)
 	disp_spi->host->hw->cmd.usr = 1;		// Start transfer
 	while (disp_spi->host->hw->cmd.usr);	// Wait for SPI bus ready
 
+#if TFT_COLOR_BITS == 16
+	wd = color565(_color);
+#else
 	wd = (uint32_t)_color.r;
 	wd |= (uint32_t)_color.g << 8;
 	wd |= (uint32_t)_color.b << 16;
+#endif
 
     // Set DC to 1 (data mode);
 	gpio_set_level(PIN_NUM_DC, 1);
 
 	disp_spi->host->hw->data_buf[0] = wd;
-	disp_spi->host->hw->mosi_dlen.usr_mosi_dbitlen = 23;
+	disp_spi->host->hw->mosi_dlen.usr_mosi_dbitlen = TFT_COLOR_BITS - 1;
 	disp_spi->host->hw->cmd.usr = 1;		// Start transfer
 	while (disp_spi->host->hw->cmd.usr);	// Wait for SPI bus ready
 
@@ -317,6 +343,19 @@ static void IRAM_ATTR _direct_send(color_t *color, uint32_t len, uint8_t rep)
 			else _color = color[cidx];
 		}
 
+#if TFT_COLOR_BITS == 16
+		wd |= (uint32_t)color565(_color) << wbits;
+		wbits += 16;
+		if (wbits == 32) {
+			bits += wbits;
+			wbits = 0;
+			disp_spi->host->hw->data_buf[idx++] = wd;
+			wd = 0;
+		}
+    	len--;					// Decrement colors counter
+        if (rep == 0) cidx++;	// if not repeating color, increment color buffer index
+        continue;
+#endif
 		wd |= (uint32_t)_color.r << wbits;
 		wbits += 8;
 		if (wbits == 32) {
@@ -344,6 +383,12 @@ static void IRAM_ATTR _direct_send(color_t *color, uint32_t len, uint8_t rep)
     	len--;					// Decrement colors counter
         if (rep == 0) cidx++;	// if not repeating color, increment color buffer index
     }
+#if TFT_COLOR_BITS == 16
+	if (wbits) {				// a last half word: an odd number of pixels
+		bits += wbits;
+		disp_spi->host->hw->data_buf[idx++] = wd;
+	}
+#endif
 	if (bits) {
 		while (disp_spi->host->hw->cmd.usr);						// Wait for SPI bus ready
 		disp_spi->host->hw->mosi_dlen.usr_mosi_dbitlen = bits-1;	// set number of bits to be sent
@@ -373,7 +418,39 @@ static void IRAM_ATTR _TFT_pushColorRep(color_t *color, uint32_t len, uint8_t re
 
 	gpio_set_level(PIN_NUM_DC, 1);								// Set DC to 1 (data mode);
 
-	if ((len*24) <= 512) {
+#if TFT_COLOR_BITS == 16
+	if ((len*16) > 512 && px16_ready()) {
+		// ==== DMA, in chunks converted to RGB565: one converted while the other is sent ====
+		int b = 0;
+		uint16_t fill = 0;
+		if (rep) fill = color565(gray_scale ? color2gs(color[0]) : color[0]);
+		uint32_t done = 0;
+		int filled[2] = {0, 0};		// a repeat's buffer already holds its colour
+		while (done < len) {
+			uint32_t n = len - done;
+			if (n > PX16_CHUNK) n = PX16_CHUNK;
+			uint16_t *buf = px16_buf[b];
+			if (rep) {
+				if (!filled[b]) {
+					for (uint32_t i = 0; i < n; i++) buf[i] = fill;
+					filled[b] = (n == PX16_CHUNK);
+				}
+			} else {
+				const color_t *src = color + done;
+				for (uint32_t i = 0; i < n; i++)
+					buf[i] = color565(gray_scale ? color2gs(src[i]) : src[i]);
+			}
+			wait_trans_finish(0);	// the other buffer's transfer: done before this one starts
+			_dma_send((uint8_t *)buf, n * 2);
+			done += n;
+			b ^= 1;
+		}
+		if (wait) wait_trans_finish(1);
+		else wait_trans_finish(0);	// the buffers are reused at the next call
+		return;
+	}
+#endif
+	if ((len*TFT_COLOR_BITS) <= 512) {
 
 		_direct_send(color, len, rep);
 
@@ -689,7 +766,11 @@ uint32_t find_rd_speed()
 	color_t *rdline = (color_t *)(line_rdbuf+1);
 
 	// Fill test line with colors
+#if TFT_COLOR_BITS == 16
+	color = (color_t){0x68,0xA8,0x70};	// exact in RGB565, and read back the same (18-bit)
+#else
 	color = (color_t){0xEC,0xA8,0x74};
+#endif
 	for (int x=0; x<_width; x++) {
 		color_line[x] = color;
 	}
