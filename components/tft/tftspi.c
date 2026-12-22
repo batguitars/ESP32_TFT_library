@@ -53,7 +53,7 @@ static uint8_t _dma_sending = 0;
 // ==== Functions =====================
 
 //------------------------------------------------------
-esp_err_t IRAM_ATTR wait_trans_finish(uint8_t free_line)
+esp_err_t TFT_IRAM wait_trans_finish(uint8_t free_line)
 {
 	// Wait for SPI bus ready
 	while (disp_spi->host->hw->cmd.usr);
@@ -77,21 +77,21 @@ esp_err_t IRAM_ATTR wait_trans_finish(uint8_t free_line)
 }
 
 //-------------------------------
-esp_err_t IRAM_ATTR disp_select()
+esp_err_t TFT_IRAM disp_select()
 {
 	wait_trans_finish(1);
 	return spi_lobo_device_select(disp_spi, 0);
 }
 
 //---------------------------------
-esp_err_t IRAM_ATTR disp_deselect()
+esp_err_t TFT_IRAM disp_deselect()
 {
 	wait_trans_finish(1);
 	return spi_lobo_device_deselect(disp_spi);
 }
 
 //---------------------------------------------------------------------------------------------------
-static void IRAM_ATTR _spi_transfer_start(spi_lobo_device_handle_t spi_dev, int wrbits, int rdbits) {
+static void TFT_IRAM _spi_transfer_start(spi_lobo_device_handle_t spi_dev, int wrbits, int rdbits) {
 	// Load send buffer
 	spi_dev->host->hw->user.usr_mosi_highpart = 0;
 	spi_dev->host->hw->mosi_dlen.usr_mosi_dbitlen = wrbits-1;
@@ -174,7 +174,7 @@ void IRAM_ATTR disp_spi_transfer_cmd_data(int8_t cmd, uint8_t *data, uint32_t le
 
 // Set the address window for display write & read commands, display must be selected
 //---------------------------------------------------------------------------------------------------
-static void IRAM_ATTR disp_spi_transfer_addrwin(uint16_t x1, uint16_t x2, uint16_t y1, uint16_t y2) {
+static void TFT_IRAM disp_spi_transfer_addrwin(uint16_t x1, uint16_t x2, uint16_t y1, uint16_t y2) {
 	uint32_t wd;
 
     taskDISABLE_INTERRUPTS();
@@ -306,7 +306,7 @@ void IRAM_ATTR drawPixel(int16_t x, int16_t y, color_t color, uint8_t sel)
 }
 
 //-----------------------------------------------------------
-static void IRAM_ATTR _dma_send(uint8_t *data, uint32_t size)
+static void TFT_IRAM _dma_send(uint8_t *data, uint32_t size)
 {
     //Fill DMA descriptors
     spi_lobo_dmaworkaround_transfer_active(disp_spi->host->dma_chan); //mark channel as active
@@ -324,7 +324,7 @@ static void IRAM_ATTR _dma_send(uint8_t *data, uint32_t size)
 }
 
 //---------------------------------------------------------------------------
-static void IRAM_ATTR _direct_send(color_t *color, uint32_t len, uint8_t rep)
+static void TFT_IRAM _direct_send(color_t *color, uint32_t len, uint8_t rep)
 {
 	uint32_t cidx = 0;	// color buffer index
 	uint32_t wd = 0;
@@ -404,7 +404,7 @@ static void IRAM_ATTR _direct_send(color_t *color, uint32_t len, uint8_t rep)
 // ** Device must already be selected and address window set **
 // ================================================================
 //----------------------------------------------------------------------------------------------
-static void IRAM_ATTR _TFT_pushColorRep(color_t *color, uint32_t len, uint8_t rep, uint8_t wait)
+static void TFT_IRAM _TFT_pushColorRep(color_t *color, uint32_t len, uint8_t rep, uint8_t wait)
 {
 	if (len == 0) return;
 	if (!(disp_spi->cfg.flags & LB_SPI_DEVICE_HALFDUPLEX)) return;
@@ -512,7 +512,7 @@ static void IRAM_ATTR _TFT_pushColorRep(color_t *color, uint32_t len, uint8_t re
 
 // Write 'len' color data to TFT 'window' (x1,y2),(x2,y2)
 //-------------------------------------------------------------------------------------------
-void IRAM_ATTR TFT_pushColorRep(int x1, int y1, int x2, int y2, color_t color, uint32_t len)
+void TFT_IRAM TFT_pushColorRep(int x1, int y1, int x2, int y2, color_t color, uint32_t len)
 {
 	if (disp_select() != ESP_OK) return;
 
@@ -527,7 +527,7 @@ void IRAM_ATTR TFT_pushColorRep(int x1, int y1, int x2, int y2, color_t color, u
 // Write 'len' color data to TFT 'window' (x1,y2),(x2,y2) from given buffer
 // ** Device must already be selected **
 //-----------------------------------------------------------------------------------
-void IRAM_ATTR send_data(int x1, int y1, int x2, int y2, uint32_t len, color_t *buf)
+void TFT_IRAM send_data(int x1, int y1, int x2, int y2, uint32_t len, color_t *buf)
 {
 	// ** Send address window **
 	disp_spi_transfer_addrwin(x1, x2, y1, y2);

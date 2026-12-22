@@ -200,7 +200,7 @@ typedef void(*dmaworkaround_cb_t)(void *arg);
 
 //Set up a list of dma descriptors. dmadesc is an array of descriptors. Data is the buffer to point to.
 //--------------------------------------------------------------------------------------------
-void spi_lobo_setup_dma_desc_links(lldesc_t *dmadesc, int len, const uint8_t *data, bool isrx)
+TFT_IRAM void spi_lobo_setup_dma_desc_links(lldesc_t *dmadesc, int len, const uint8_t *data, bool isrx)
 {
     int n = 0;
     while (len) {
@@ -271,7 +271,7 @@ bool IRAM_ATTR spi_lobo_dmaworkaround_reset_in_progress()
 }
 
 //-----------------------------------------------------
-void IRAM_ATTR spi_lobo_dmaworkaround_idle(int dmachan)
+void TFT_IRAM spi_lobo_dmaworkaround_idle(int dmachan)
 {
     portENTER_CRITICAL(&dmaworkaround_mux);
     dmaworkaround_channels_busy[dmachan-1] = 0;
@@ -288,7 +288,7 @@ void IRAM_ATTR spi_lobo_dmaworkaround_idle(int dmachan)
 }
 
 //----------------------------------------------------------------
-void IRAM_ATTR spi_lobo_dmaworkaround_transfer_active(int dmachan)
+void TFT_IRAM spi_lobo_dmaworkaround_transfer_active(int dmachan)
 {
     portENTER_CRITICAL(&dmaworkaround_mux);
     dmaworkaround_channels_busy[dmachan-1] = 1;
@@ -708,7 +708,7 @@ static int IRAM_ATTR spi_set_clock(spi_dev_t *hw, int fapb, int hz, int duty_cyc
 
 
 //------------------------------------------------------------------------------------
-esp_err_t IRAM_ATTR spi_lobo_device_select(spi_lobo_device_handle_t handle, int force)
+esp_err_t TFT_IRAM spi_lobo_device_select(spi_lobo_device_handle_t handle, int force)
 {
 	if (handle == NULL) return ESP_ERR_INVALID_ARG;
 
@@ -824,7 +824,7 @@ esp_err_t IRAM_ATTR spi_lobo_device_select(spi_lobo_device_handle_t handle, int 
 }
 
 //---------------------------------------------------------------------------
-esp_err_t IRAM_ATTR spi_lobo_device_deselect(spi_lobo_device_handle_t handle)
+esp_err_t TFT_IRAM spi_lobo_device_deselect(spi_lobo_device_handle_t handle)
 {
 	if (handle == NULL) return ESP_ERR_INVALID_ARG;
 
