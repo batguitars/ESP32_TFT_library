@@ -22,6 +22,13 @@
 #include "soc/spi_struct.h"
 
 #include "esp_intr_alloc.h"
+#include "esp_attr.h"
+
+// the drawing path's functions: in IRAM unless a build defines it otherwise (e.g. with
+// IRAM_ATTR made empty, to move the rest of the library to flash)
+#ifndef TFT_IRAM
+#define TFT_IRAM IRAM_ATTR
+#endif
 #include "esp_intr_alloc.h"
 #include "esp32/rom/lldesc.h"
 

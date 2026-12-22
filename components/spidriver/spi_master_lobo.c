@@ -708,40 +708,11 @@ static int IRAM_ATTR spi_set_clock(spi_dev_t *hw, int fapb, int hz, int duty_cyc
 
 
 //------------------------------------------------------------------------------------
-esp_err_t TFT_IRAM spi_lobo_device_select(spi_lobo_device_handle_t handle, int force)
+// the device's clock, mode and bit lengths into the SPI registers: only when another device
+// had the bus (or forced), so out of spi_lobo_device_select, which runs on every drawing call
+// and stays small (TFT_IRAM)
+static void __attribute__((noinline)) spi_lobo_device_configure(spi_lobo_host_t *host, spi_lobo_device_handle_t handle, int i)
 {
-	if (handle == NULL) return ESP_ERR_INVALID_ARG;
-
-	if ((handle->cfg.selected == 1) && (!force)) return ESP_OK;  // already selected
-
-	int i;
-	spi_lobo_host_t *host=(spi_lobo_host_t*)handle->host;
-
-	// find device's host bus
-	for (i=0; i<NO_DEV; i++) {
-		if (host->device[i] == handle) break;
-	}
-	if (i == NO_DEV) return ESP_ERR_INVALID_ARG;
-
-	if (!(xSemaphoreTake(host->spi_lobo_bus_mutex, SPI_SEMAPHORE_WAIT))) return ESP_ERR_INVALID_STATE;
-
-	// Check if previously used device's bus device is the same
-	if (memcmp(&host->cur_bus_config, &handle->bus_config, sizeof(spi_lobo_bus_config_t)) != 0) {
-		// device has different bus configuration, we need to reconfigure the bus
-		esp_err_t err = spi_lobo_bus_free(1, 0);
-		if (err) {
-			xSemaphoreGive(host->spi_lobo_bus_mutex);
-			return err;
-		}
-		err = spi_lobo_bus_initialize(i, &handle->bus_config, -1);
-		if (err) {
-			xSemaphoreGive(host->spi_lobo_bus_mutex);
-			return err;
-		}
-	}
-
-	//Reconfigure according to device settings, but only if the device changed or forced.
-	if ((force) || (host->device[host->cur_device] != handle)) {
 	    //Assumes a hardcoded 80MHz Fapb for now. ToDo: figure out something better once we have clock scaling working.
 		int apbclk=APB_CLK_FREQ;
 
@@ -812,7 +783,42 @@ esp_err_t TFT_IRAM spi_lobo_device_select(spi_lobo_device_handle_t handle, int f
 		host->hw->pin.cs2_dis=(i==2)?0:1;
 		
 		host->cur_device = i;
+}
+
+esp_err_t TFT_IRAM spi_lobo_device_select(spi_lobo_device_handle_t handle, int force)
+{
+	if (handle == NULL) return ESP_ERR_INVALID_ARG;
+
+	if ((handle->cfg.selected == 1) && (!force)) return ESP_OK;  // already selected
+
+	int i;
+	spi_lobo_host_t *host=(spi_lobo_host_t*)handle->host;
+
+	// find device's host bus
+	for (i=0; i<NO_DEV; i++) {
+		if (host->device[i] == handle) break;
 	}
+	if (i == NO_DEV) return ESP_ERR_INVALID_ARG;
+
+	if (!(xSemaphoreTake(host->spi_lobo_bus_mutex, SPI_SEMAPHORE_WAIT))) return ESP_ERR_INVALID_STATE;
+
+	// Check if previously used device's bus device is the same
+	if (memcmp(&host->cur_bus_config, &handle->bus_config, sizeof(spi_lobo_bus_config_t)) != 0) {
+		// device has different bus configuration, we need to reconfigure the bus
+		esp_err_t err = spi_lobo_bus_free(1, 0);
+		if (err) {
+			xSemaphoreGive(host->spi_lobo_bus_mutex);
+			return err;
+		}
+		err = spi_lobo_bus_initialize(i, &handle->bus_config, -1);
+		if (err) {
+			xSemaphoreGive(host->spi_lobo_bus_mutex);
+			return err;
+		}
+	}
+
+	//Reconfigure according to device settings, but only if the device changed or forced.
+	if ((force) || (host->device[host->cur_device] != handle)) spi_lobo_device_configure(host, handle, i);
 
 	if ((handle->cfg.spics_io_num < 0) && (handle->cfg.spics_ext_io_num > 0)) {
 		gpio_set_level(handle->cfg.spics_ext_io_num, 0);
