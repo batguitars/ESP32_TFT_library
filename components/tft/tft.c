@@ -1379,42 +1379,103 @@ void getFontCharacters(uint8_t *buf)
 	buf[n] = '\0';
 }
 
-// Set max width & height of the proportional font
-//-----------------------------
-static void getMaxWidthHeight()
+// Where each character of a proportional font is, and the font's figures: found once per font.
+// (Every character printed or measured used to be looked for from the font's start: 100 ones
+// passed over for a 'z', each read from flash.) The user font is not kept: its memory is reused.
+typedef struct {
+	const uint8_t *font;
+	int max_x_size, numchars;
+	uint8_t y_size;
+	uint16_t size;
+	uint16_t at[256];		// position of the character's code in the font; 0: not in it
+} fontIndex_t;
+#define FONT_INDEXES 4
+static fontIndex_t *font_index[FONT_INDEXES];
+
+static void scanFont(fontIndex_t *ix)
 {
 	uint16_t tempPtr = 4; // point at first char data
 	uint8_t cc, cw, ch, cd, cy;
+	const uint8_t *font = ix->font;
 
-	cfont.numchars = 0;
-	cfont.max_x_size = 0;
-
-    cc = cfont.font[tempPtr++];
-    while (cc != 0xFF)  {
-    	cfont.numchars++;
-        cy = cfont.font[tempPtr++];
-        cw = cfont.font[tempPtr++];
-        ch = cfont.font[tempPtr++];
-        tempPtr++;
-        cd = cfont.font[tempPtr++];
-        cy += ch;
-		if (cw > cfont.max_x_size) cfont.max_x_size = cw;
-		if (cd > cfont.max_x_size) cfont.max_x_size = cd;
-		if (ch > cfont.y_size) cfont.y_size = ch;
-		if (cy > cfont.y_size) cfont.y_size = cy;
+	memset(ix->at, 0, sizeof(ix->at));
+	ix->numchars = 0;
+	ix->max_x_size = 0;
+	ix->y_size = font[1];
+	while ((cc = font[tempPtr]) != 0xFF) {
+		if (ix->at[cc] == 0) ix->at[cc] = tempPtr;
+		tempPtr++;
+		ix->numchars++;
+		cy = font[tempPtr++];
+		cw = font[tempPtr++];
+		ch = font[tempPtr++];
+		tempPtr++;
+		cd = font[tempPtr++];
+		cy += ch;
+		if (cw > ix->max_x_size) ix->max_x_size = cw;
+		if (cd > ix->max_x_size) ix->max_x_size = cd;
+		if (ch > ix->y_size) ix->y_size = ch;
+		if (cy > ix->y_size) ix->y_size = cy;
 		if (cw != 0) {
 			// packed bits
 			tempPtr += (((cw * ch)-1) / 8) + 1;
 		}
-	    cc = cfont.font[tempPtr++];
 	}
-    cfont.size = tempPtr;
+	ix->size = tempPtr + 1;
+}
+
+// the index of the font in use; NULL: none (the user font, or no memory)
+static const fontIndex_t *fontIndex(void)
+{
+	static int next = 0;
+	if (cfont.font == NULL || cfont.font == userfont) return NULL;
+	for (int i = 0; i < FONT_INDEXES; i++)
+		if (font_index[i] && font_index[i]->font == cfont.font) return font_index[i];
+	fontIndex_t **ix = &font_index[next];
+	if (*ix == NULL) *ix = heap_caps_malloc_prefer(sizeof(fontIndex_t), 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_DEFAULT);
+	if (*ix == NULL) return NULL;
+	next = (next + 1) % FONT_INDEXES;
+	(*ix)->font = cfont.font;
+	scanFont(*ix);
+	return *ix;
+}
+
+static void useFigures(const fontIndex_t *ix)
+{
+	cfont.numchars = ix->numchars;
+	cfont.max_x_size = ix->max_x_size;
+	cfont.y_size = ix->y_size;
+	cfont.size = ix->size;
+}
+
+// (apart: its table is large for a stack)
+static void __attribute__((noinline)) scanUserFont(void)
+{
+	fontIndex_t own;
+	own.font = cfont.font;
+	scanFont(&own);
+	useFigures(&own);
+}
+
+// Set max width & height of the proportional font
+//-----------------------------
+static void getMaxWidthHeight()
+{
+	const fontIndex_t *ix = fontIndex();
+	if (ix != NULL) useFigures(ix);
+	else scanUserFont();
 }
 
 // Return the Glyph data for an individual character in the proportional font
 //------------------------------------
 static uint8_t getCharPtr(uint8_t c) {
   uint16_t tempPtr = 4; // point at first char data
+  const fontIndex_t *ix = fontIndex();
+
+  if (ix != NULL) {
+    tempPtr = ix->at[c];
+    if (tempPtr == 0) return 0;
+  }
 
   do {
 	fontChar.charCode = cfont.font[tempPtr++];
