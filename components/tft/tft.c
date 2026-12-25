@@ -1603,6 +1603,14 @@ void TFT_setFont(uint8_t font, const char *font_file)
 // Character visible pixels rectangle is (xOffset, yOffset) (xOffset+Width-1, yOffset+Height-1)
 //---------------------------------------------------------------------------------------------
 
+// The width of the box a proportional character (in fontChar) is drawn in. Its offset counts
+// too: some glyphs (K, l, s) reach further than their delta, and the last column of theirs
+// came out at the box's left edge, a row lower.
+static int charBoxWidth(void) {
+	const int w = fontChar.width + (fontChar.xOffset > 0 ? fontChar.xOffset : 0);
+	return w > fontChar.xDelta ? w : fontChar.xDelta;
+}
+
 // print non-rotated proportional character
 // character is already in fontChar
 //----------------------------------------------
@@ -1610,7 +1618,8 @@ static int printProportionalChar(int x, int y) {
 	uint8_t ch = 0;
 	int i, j, char_width;
 
-	char_width = ((fontChar.width > fontChar.xDelta) ? fontChar.width : fontChar.xDelta);
+	char_width = charBoxWidth();
+	const int x_offset = fontChar.xOffset > 0 ? fontChar.xOffset : 0;	// (J, j: -1, left of the box)
 
 	if ((font_buffered_char) && (!font_transparent)) {
 		int len, bufPos;
@@ -1633,7 +1642,7 @@ static int printProportionalChar(int x, int y) {
 					}
 					if ((ch & mask) != 0) {
 						// visible pixel
-						bufPos = ((j + fontChar.adjYOffset) * char_width) + (fontChar.xOffset + i);  // bufY + bufX
+						bufPos = ((j + fontChar.adjYOffset) * char_width) + (x_offset + i);  // bufY + bufX
 						color_line[bufPos] = _fg;
 						/*
 						bufY = (j + fontChar.adjYOffset) * char_width;
@@ -1675,7 +1684,7 @@ static int printProportionalChar(int x, int y) {
 			}
 
 			if ((ch & mask) !=0) {
-				cx = (uint16_t)(x+fontChar.xOffset+i);
+				cx = (uint16_t)(x+x_offset+i);
 				cy = (uint16_t)(y+j+fontChar.adjYOffset);
 				_drawPixel(cx, cy, _fg, 0);
 			}
@@ -1847,7 +1856,7 @@ int TFT_getStringWidth(char* str)
 		char* tempStrptr = str;
 		while (*tempStrptr != 0) {
 			if (getCharPtr(*tempStrptr++)) {
-				strWidth += (((fontChar.width > fontChar.xDelta) ? fontChar.width : fontChar.xDelta) + 1);
+				strWidth += charBoxWidth() + 1;
 			}
 		}
 		strWidth--;
