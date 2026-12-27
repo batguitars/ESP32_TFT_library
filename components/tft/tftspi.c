@@ -397,6 +397,62 @@ static void TFT_IRAM _direct_send(color_t *color, uint32_t len, uint8_t rep)
     taskENABLE_INTERRUPTS();
 }
 
+// More than 512 bits in 3 bytes a pixel: not with 16-bit pixels, unless there was no memory for their buffers. In flash
+static void __attribute__((noinline)) _send_24bit(color_t *color, uint32_t len, uint8_t rep)
+{
+	if (rep == 0)  {
+		// ==== use DMA transfer ====
+		// ** Prepare data
+		if (gray_scale) {
+			for (int n=0; n<len; n++) {
+				color[n] = color2gs(color[n]);
+			}
+	    }
+
+	    _dma_send((uint8_t *)color, len*3);
+	}
+	else {
+		// ==== Repeat color, more than 512 bits total ====
+
+		color_t _color;
+		uint32_t buf_colors;
+		int buf_bytes, to_send;
+
+		/*
+		to_send = len;
+		while (to_send > 0) {
+			wait_trans_finish(0);
+			_direct_send(color, ((to_send > 21) ? 21 : to_send), rep);
+			to_send -= 21;
+		}
+		*/
+
+		buf_colors = ((len > (_width*2)) ? (_width*2) : len);
+		buf_bytes = buf_colors * 3;
+
+		// Prepare color buffer of maximum 2 color lines
+		trans_cline = heap_caps_malloc(buf_bytes, MALLOC_CAP_DMA);
+		if (trans_cline == NULL) return;
+
+		// Prepare fill color
+		if (gray_scale) _color = color2gs(color[0]);
+		else _color = color[0];
+
+		// Fill color buffer with fill color
+		for (uint32_t i=0; i<buf_colors; i++) {
+			trans_cline[i] = _color;
+		}
+
+		// Send 'len' colors
+		to_send = len;
+		while (to_send > 0) {
+			wait_trans_finish(0);
+			_dma_send((uint8_t *)trans_cline, ((to_send > buf_colors) ? buf_bytes : (to_send*3)));
+			to_send -= buf_colors;
+		}
+	}
+}
+
 // ================================================================
 // === Main function to send data to display ======================
 // If  rep==true:  repeat sending color data to display 'len' times
@@ -455,57 +511,7 @@ static void TFT_IRAM _TFT_pushColorRep(color_t *color, uint32_t len, uint8_t rep
 		_direct_send(color, len, rep);
 
 	}
-	else if (rep == 0)  {
-		// ==== use DMA transfer ====
-		// ** Prepare data
-		if (gray_scale) {
-			for (int n=0; n<len; n++) {
-				color[n] = color2gs(color[n]);
-			}
-	    }
-
-	    _dma_send((uint8_t *)color, len*3);
-	}
-	else {
-		// ==== Repeat color, more than 512 bits total ====
-
-		color_t _color;
-		uint32_t buf_colors;
-		int buf_bytes, to_send;
-
-		/*
-		to_send = len;
-		while (to_send > 0) {
-			wait_trans_finish(0);
-			_direct_send(color, ((to_send > 21) ? 21 : to_send), rep);
-			to_send -= 21;
-		}
-		*/
-
-		buf_colors = ((len > (_width*2)) ? (_width*2) : len);
-		buf_bytes = buf_colors * 3;
-
-		// Prepare color buffer of maximum 2 color lines
-		trans_cline = heap_caps_malloc(buf_bytes, MALLOC_CAP_DMA);
-		if (trans_cline == NULL) return;
-
-		// Prepare fill color
-		if (gray_scale) _color = color2gs(color[0]);
-		else _color = color[0];
-
-		// Fill color buffer with fill color
-		for (uint32_t i=0; i<buf_colors; i++) {
-			trans_cline[i] = _color;
-		}
-
-		// Send 'len' colors
-		to_send = len;
-		while (to_send > 0) {
-			wait_trans_finish(0);
-			_dma_send((uint8_t *)trans_cline, ((to_send > buf_colors) ? buf_bytes : (to_send*3)));
-			to_send -= buf_colors;
-		}
-	}
+	else _send_24bit(color, len, rep);
 
 	if (wait) wait_trans_finish(1);
 }
